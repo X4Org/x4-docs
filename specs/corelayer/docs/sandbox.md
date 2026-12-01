@@ -344,6 +344,22 @@ Mastra checkout’s dependencies from its lockfile before starting the stack.
 The runtime runs `scripts/dev/start-sdac-isolated-preview.mjs`, so the Mastra
 revision being previewed must contain that script.
 
+Zentry product conversations select the `zentry` profile. The runtime
+container installs the checkout's locked dependencies on either placement.
+On a devbox with workspace dotenv files, the container builds from an
+isolated copy of the checkout that excludes those files.
+The profile starts a PostgreSQL container for the session and initializes it
+with the runtime smoke fixtures. It uses stub transcription and synthetic
+model configuration. The preview opens Mastra Studio and offers the runtime's
+readiness endpoint.
+
+Select **Zentry Testing** to exercise model calls against shared testing
+Foundry. This profile uses the shared testing deployments for Zentry's
+`gpt-6-sol` agents and its `gpt-6.1-sol` core agents. It keeps stub
+transcription and a PostgreSQL container per preview. Start it from a devbox
+whose Azure login can read the shared testing vault. From shared testing the
+runtime receives the Foundry credential, endpoint and deployment settings.
+
 A profile may set `sharedData: true` to say its stack uses data shared with
 other people, and a service's `preview.links` lists named pages
 (`{ label, path }`, paths starting with `/`) offered next to its preview.
