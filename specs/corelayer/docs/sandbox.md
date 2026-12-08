@@ -190,6 +190,67 @@ x4-progress {"v":1,"step":"readiness","services":{"postgres":"healthy","api":"st
 - Parse with `parseSandboxProgressLine` (`src/sandbox-progress.ts`) and ignore
   lines it rejects. `v` changes only if an existing field changes meaning.
 
+### Boat preview pilot
+
+The pilot uses one dedicated Boat sandbox from one configured devbox. **Boat
+(pilot)** appears in **Sandbox → Change** on that devbox. Choose 2, 8 or 24
+hours and start the preview. Stop powers down the VM. Starting the stopped
+preview resumes it and deploys the checkout again. The CLI equivalent is
+`x4 sandbox session start --entry . --target boat --ttl-minutes 120`.
+
+1. Prepare a dedicated default Boat sandbox as an X4 Docker preview worker.
+   Install the matching `x4` CLI and set up Tailscale to reconnect under the
+   worker's dedicated testbox identity on resume. Enroll the worker with
+   [X4 private preview routing](../deploy/domains/README.md#preview-domain-workers).
+   Give Boat's `user` account access to Docker, the worker directories, and
+   Tailscale Serve. X4 uses this account and the worker's OpenSSH Ed25519 host
+   key. Add the worker to the devbox's execution model using its private X4
+   machine name for SSH. Allow the devbox to reach SSH and Control to reach
+   the worker's preview transport ports in the tailnet policy. Keep the
+   existing default worker first.
+2. Set [Boat inbound policy](https://docs.boat.dev/network-policy/inbound.md)
+   to `boat-only` with an empty public allowlist. Remove every Boat-hosted
+   port, including token-gated ones. X4 checks the policy before resuming,
+   waits for host enforcement, and verifies that `host list` reports no
+   public ports before it connects to the worker. Boat requires the $500
+   plan for network controls on new accounts. Existing accounts can check
+   eligibility with `boat limits --all`.
+3. Install [the pre-stop hook](../scripts/boat-preview-pre-stop.sh) as the
+   executable `~/.boat/pre-stop` of Boat's `user`. It stops the pilot's X4
+   stacks and retires their routes on auto-stop. It expects `x4` and `jq`
+   on the hook's PATH and the worker root at `/srv/x4/workspaces`. Test the
+   hook and the private route after a cold resume before enabling the toggle.
+4. Give the X4 Code server process on the pilot devbox
+   `X4_BOAT_PREVIEW_CONFIG` pointing at an operator-owned JSON file. Set
+   `X4_EXECUTION_MODEL_PATH` to the model that contains the pilot worker, if
+   it is outside the bound CLI installation. Use a Boat API key limited to
+   the dedicated sandbox with `sandbox.read`, `sandbox.resume`,
+   `sandbox.stop` and `exec`. Keep the key file private and set
+   `sshPublicKeyFile` to the public half of the devbox's SSH key. X4 uses
+   Boat's authenticated command API to authorize that key and read the
+   worker's SSH host key on each resume.
+
+   ```json
+   {
+     "workerId": "x4-testbox-boat-pilot",
+     "sandboxId": "bx_example",
+     "apiKeyFile": "/path/to/private/boat-api-key",
+     "sshPublicKeyFile": "/path/to/devbox-ssh-key.pub"
+   }
+   ```
+
+5. Stop the VM in Boat before the first opt-in start. Use a representative
+   preview to verify the private URL, automatic expiry, and that a second
+   checkout cannot take a running pilot VM. The devbox holds the lease in
+   `~/.x4/boat-preview`; point a single devbox at the dedicated sandbox.
+
+Boat sessions require `routes.x4app.dev`. Give each browser-facing service a
+[hostname pattern](sandbox-custom-domains.md#urls-from-a-conversation) such as
+`preview-sdac-{context}-api` to let X4 name it from the conversation.
+X4 generates a workspace URL under `preview.x4app.dev` when the profile
+omits the hostname. The profile needs at least one browser-facing service.
+Remove any pinned `preview.port` values from the Boat profile.
+
 ### Where previews are listed and how they end
 
 X4 Control's **Projects → Previews** lists every session stack on the testbox

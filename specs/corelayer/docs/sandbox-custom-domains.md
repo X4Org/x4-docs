@@ -52,7 +52,7 @@ The optional `preview.hostname` field is a template for a hostname, without `htt
 | `{sandbox}` | Stable 24-character workspace digest |
 | `{domain}` | Execution worker's operator-configured base domain, such as `preview.x4app.dev` |
 
-A generic template is `"{service}-{profile}-{sandbox}.{domain}"`. A registry can choose an alias, such as `"mastra-handbook-{sandbox}.{domain}"`, without changing the container service ID. `{sandbox}` must appear exactly once, after `-` at the end of the label. The suffix can be omitted (for example, `"frontend-handbook-{sandbox}"`), `{domain}`, or the literal configured base domain; the expanded hostname must be one valid DNS label beneath that domain and fit DNS length limits. Unknown variables, fixed singleton names, another domain, and duplicate service hostnames fail before containers start. These restrictions preserve sandbox separation and the existing wildcard certificate coverage. DNS, TLS, and publisher credentials remain operator configuration.
+A generic template is `"{service}-{profile}-{sandbox}.{domain}"`. A registry can choose an alias, such as `"mastra-handbook-{sandbox}.{domain}"`, without changing the container service ID. In templates, `{sandbox}` must appear exactly once, after `-` at the end of the label. The suffix can be omitted (for example, `"frontend-handbook-{sandbox}"`), `{domain}`, or the literal configured base domain. The expanded hostname must be one valid DNS label beneath that domain and fit DNS length limits. Unknown variables, unrelated domains, and duplicate service hostnames fail before containers start. DNS, TLS, and publisher credentials remain operator configuration.
 
 Omitting both `hostname` and `port` preserves the existing automatic `{service}-{profile}-{sandbox}` naming, including shortening long names. On workers without domain publishing, a custom hostname cannot be honored: configure domain publishing before using a profile that declares it.
 
@@ -81,6 +81,79 @@ x4 sandbox session stop --entry /absolute/path/to/checkout --preview-sudo
 ```
 
 Omit `--preview-sudo` when the account can configure Tailscale Serve directly. Remote sandboxes use their execution worker's configuration; the submitting laptop does not forward publishing credentials. Existing stacks need republishing; new build/runtime URL settings also need a restart.
+
+## URLs from a conversation
+
+In X4 Control, edit the repository's **Preview profiles** and set a pattern
+under **Preview hostnames**. Set `preview-sdac-{context}` for the widget and
+`preview-sdac-{context}-api` for the API. X4 adds `.x4app.dev` automatically
+and uses the same context for both services on each start.
+
+| Conversation context | Widget hostname | API hostname |
+| --- | --- | --- |
+| Linked PR 1234 | `preview-sdac-pr1234.x4app.dev` | `preview-sdac-pr1234-api.x4app.dev` |
+| Linked Linear issue RUU-1234 | `preview-sdac-issue-ruu-1234.x4app.dev` | `preview-sdac-issue-ruu-1234-api.x4app.dev` |
+| Thread titled Fix widget | `preview-sdac-thread-fix-widget-<workspace>.x4app.dev` | `preview-sdac-thread-fix-widget-<workspace>-api.x4app.dev` |
+
+X4 Code prefers the linked or branch PR, then the first linked Linear issue.
+Otherwise it uses the thread title with a short workspace suffix so two
+checkouts with the same thread title get separate URLs. Other callers use a
+workspace-derived hostname, or can supply `X4_PREVIEW_CONTEXT` with a value such as
+`pr1234`, `issue-ruu-1234`, or `thread-fix-widget`. The context is captured at
+start and used both for the build and for publication. A shared PR or issue
+hostname is reserved by the active preview until it stops.
+
+The pattern starts with `preview-` and the project's authorized identifier.
+Keep `{context}` in the pattern and add a suffix for each additional service.
+Use the [same worker and DNS setup as exact URLs](#exact-urls-for-a-pull-request).
+
+## Exact URLs for a pull request
+
+In X4 Control, open the repository's **Preview profiles**, edit a profile, and
+enter a hostname for each browser-facing service under **Preview hostnames**.
+Leave a field blank for a generated address. The fields update the same
+`preview.hostname` settings shown in the YAML editor.
+
+For a checkout-specific preview, use **Sandbox → Edit sandbox profiles** in
+X4 Code and set `preview.hostname` in `.x4/sandbox.yaml`. For SDAC PR 1234,
+the service entries can include these fields alongside their normal image,
+repository, and container port settings.
+
+```yaml
+services:
+  - id: web
+    preview: { hostname: pr1234-sdac-preview.x4app.dev }
+    environment:
+      API_ORIGIN: "{{preview.api.origin}}"
+  - id: api
+    preview: { hostname: pr1234-sdac-api-preview.x4app.dev }
+    environment:
+      CORS_ORIGIN: "{{preview.web.origin}}"
+  - id: admin
+    preview: { hostname: pr1234-sdac-admin-preview.x4app.dev }
+```
+
+The format is `pr<number>-<project>[-<service>]-preview.x4app.dev`. Use a positive
+PR number and the project identifier authorized for the worker. Use distinct
+names for the services and leave private dependencies off the publication.
+These are literal hostnames set by the profile. X4 publishes the services
+together, shows one link per service, and removes all the routes when the stack
+stops. An active preview owns its names until its publication is retired, so
+another checkout asking for any of the same names gets a conflict.
+
+To enable this feature, deploy the updated X4 CLI on the devbox and worker,
+the updated X4 Code contract, and the updated domain ingress on
+`control01.x4app.dev`. In the root-owned ingress config, add
+`"pr_alias_projects": ["sdac"]` to the authorized entry in `preview.workers`.
+Project identifiers use lowercase letters and digits, starting with a letter.
+Validate the staged configuration with `x4-domain-ingress -check` before
+restarting the ingress. X4 uses Control's existing `*.x4app.dev` certificate.
+
+For ongoing previews, provision a DNS-only `*.x4app.dev` A record to Control's
+Tailscale IP. The existing `deploy/domains/preview-prerequisites.sh --pr-aliases`
+option provisions that wildcard. An operator can provision individual
+DNS-only A records for a limited pilot. The ingress still requires the
+ordinary Tailscale ACL and an active registration for each hostname.
 
 ## Explicit fixed worker ports
 
