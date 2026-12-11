@@ -1,7 +1,10 @@
 # Sandboxes
 
-Put a versioned sandbox manifest in `.x4/sandbox.yaml` when a repository should
-carry its own repeatable development environment:
+Profiles live in X4 Control (`repos.<id>.sessionSandbox` and
+`sandboxProfiles`), where one change reaches every devbox, worker and Factory
+session. A checkout's own `.x4/sandbox.yaml` adds profiles on top, to try one
+before it moves to Control; it stays out of git (see
+[repository-x4-files.md](repository-x4-files.md)). The manifest format:
 
 ```yaml
 schemaVersion: 1
@@ -512,6 +515,83 @@ it is never written to the installed bundle in `/etc/x4/env`. Nobody creates,
 stores or rotates a token. The project's install step reads the variable
 (K12 Prevent's start commands pass it to `npm ci`/`bun install` and remove it
 before the app runs).
+
+### Starting data (seed)
+
+A profile can give its stacks starting data with `seed`: a command x4 runs
+inside one service once the stack is ready (`sandbox up --wait`, which session
+starts use). A failing seed fails the start, and its output is printed with a
+`seed |` prefix. Seeds run with the compose runtime only.
+
+```yaml
+sandboxProfiles:
+  handbook-local:
+    services: [ ... ]
+    seed:
+      service: backend          # a service of this profile
+      command: if [ -n "$X4_SEED_DIR" ]; then node "$X4_SEED_DIR/restore.mjs"; fi
+      timeoutSeconds: 1800      # 10 to 3600, default 600
+```
+
+Without an archive, the command runs on every start and must add only what is
+missing (K12 Prevent's test incidents, for example).
+
+The command can run scripts from the repository, but not from its `.x4/`:
+x4 mounts a folder of its own over `.x4/` in every service that mounts the
+repository, so a container never sees the repository's `.x4/seeds/`. Keep a
+script the command runs elsewhere in the repository (SDAC's is
+`scripts/dev/load-sdac-preview-models.sh`) and the recipe that builds the
+archive in `.x4/seeds/<environment>/`.
+
+With an archive, the data comes from X4 Control: an environment can carry a
+seed archive (`envBundles.<id>.seed`: `sha256`, `bytes`, `file`,
+`description`, `uploadedAt`, and `source`, the recipe that builds it:
+`{ repository, path, revision }`, by convention the repository's
+`.x4/seeds/<environment>/`; the file is in Control's `.data/env-seeds/`,
+uploaded with `projects-admin.js env-seed`). When a profile with a `seed`
+starts with that environment:
+
+1. The starting host asks Control for a signed link that works for four hours
+   (`POST /env-bundles/<id>/seed-link`, with its registry token, like GitHub
+   access) and sends it to the stack's host beside the environment, never in
+   an env file.
+2. The stack's host skips the archive if this stack already restored it.
+   Otherwise it downloads it, checks its sha256 and unpacks it into the
+   workspace's `.x4/sandbox/seed/`, which the seed service mounts read-only at
+   `/x4-seed`.
+3. x4 runs the command with `X4_SEED_DIR=/x4-seed/archive` and
+   `X4_SEED_SHA256`, records the archive in `.x4/sandbox/seed/state.json`, and
+   deletes the unpacked files.
+
+A stack keeps the archive it restored. After a new archive is uploaded, new
+stacks get it; an existing stack gets it once its data is deleted. The
+[seed kit](../scripts/seed-kit/README.md) exports a slice of a testing
+environment into an archive (format `x4.seed.v1`) and restores it;
+`handbook-local` in [registry/handbook.registry.yaml](../registry/handbook.registry.yaml)
+is the worked example.
+
+Control builds seed links from `CONTROL_PUBLIC_ORIGIN` (its HTTPS origin, such
+as https://control.x4app.dev) or, when that is unset, from the request's host
+name.
+
+### Network aliases
+
+`networkAliases` gives a service extra host names on its stack's network, for
+example an emulator standing in for a cloud endpoint the application insists
+on:
+
+```yaml
+- id: blob
+  image: caddy:2.10.2-alpine
+  networkAliases: [testaitoolsllfcstorage.blob.core.windows.net]
+```
+
+Only containers in the stack resolve the alias; browsers do not.
+
+Workers need x4 worker protocol 7 for `seed` and `networkAliases`: a host
+refuses to start such a profile on an older worker, and an older x4 refuses the
+unknown fields. Update the workers first (`scripts/update-worker.sh`), then the
+devboxes, then add the profiles to X4 Control.
 
 ### Environment files for session stacks
 
