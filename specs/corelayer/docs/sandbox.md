@@ -143,7 +143,14 @@ By default `start` runs the stack on the execution model's sandbox worker
 x4 sandbox session start --entry /path/to/session/checkout                # testbox, exact HEAD
 x4 sandbox session start --entry /path/to/session/checkout --sync-working-tree
 x4 sandbox session start --entry /path/to/session/checkout --target local  # this machine
+x4 sandbox session start --entry /path/to/session/checkout --profile x4-full --target local --live-code
 ```
+
+For the X4 product, `--live-code` runs Vite and the server watcher in the Code
+container with the session's X4 Code checkout mounted. Use it with `--target local`
+when `session inspect` reports `supportsLiveCode` for the profile. The running
+stack reports `placement.liveCode`. The workspace's other services keep their
+usual commands. Testbox and Boat receive snapshots at start.
 
 - The worker receives the checkout's exact `HEAD` commit as a Git bundle,
   whether or not the branch is pushed, and runs it detached. Restarts send
