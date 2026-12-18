@@ -224,7 +224,11 @@ preview resumes it and deploys the checkout again. The CLI equivalent is
    waits for host enforcement, and verifies that `host list` reports no
    public ports before it connects to the worker. Boat requires the $500
    plan for network controls on new accounts. Existing accounts can check
-   eligibility with `boat limits --all`.
+   eligibility with `boat limits --all`. Fleet pool VMs on plans without
+   network controls can instead run with
+   [`networkGuard: "host-firewall"`](factory-preview-lifecycle.md#network-guard-modes-networkguard),
+   which verifies the VM's own nftables inbound firewall over SSH; see the
+   risk trade-off there.
 3. Install [the pre-stop hook](../scripts/boat-preview-pre-stop.sh) as the
    executable `~/.boat/pre-stop` of Boat's `user`. It stops the pilot's X4
    stacks and retires their routes on auto-stop. It expects `x4` and `jq`
